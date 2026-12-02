@@ -298,7 +298,8 @@ export async function createWorktreeSymlinks(
 export async function removeWorktreeLinkedPaths(
   worktreePath: string,
   paths: readonly string[]
-): Promise<void> {
+): Promise<boolean> {
+  let removed = false
   for (const rawPath of paths) {
     const safePath = getSafeRelativePath(rawPath)
     if (!safePath.safe) {
@@ -309,6 +310,7 @@ export async function removeWorktreeLinkedPaths(
       const s = await lstat(target)
       if (s.isSymbolicLink()) {
         await unlink(target)
+        removed = true
       }
     } catch (error) {
       if ((error as { code?: unknown })?.code !== 'ENOENT') {
@@ -316,6 +318,7 @@ export async function removeWorktreeLinkedPaths(
       }
     }
   }
+  return removed
 }
 
 /** Unlink configured symlinks before Git removal so shared paths do not look untracked.

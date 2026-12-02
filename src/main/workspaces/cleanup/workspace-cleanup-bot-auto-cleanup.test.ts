@@ -501,7 +501,12 @@ it('keeps a merged worktree while Git reports a lock in preview or on removal re
   expect(await remove()).toEqual(expected)
   lateLockReason = ['--reason', 'late lock']
   git(repo.path, ['worktree', 'unlock', worktreePath])
-  expect(await remove()).toEqual(expected)
+  vi.stubEnv('GIT_TRACE', '1')
+  try {
+    expect(await remove()).toEqual(expected)
+  } finally {
+    vi.unstubAllEnvs()
+  }
   expect(
     areWorktreePathsEqual(git(worktreePath, ['rev-parse', '--show-toplevel']), worktreePath)
   ).toBe(true)

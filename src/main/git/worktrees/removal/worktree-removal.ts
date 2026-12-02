@@ -28,6 +28,7 @@ import { invalidateSparseCheckoutState } from '../sparse-checkout/worktree-spars
 import { runUnderWorktreeDeleteLimit } from './worktree-delete-limit'
 import { removeWindowsCheckout, usesNativeWindowsRemoval } from './windows-worktree-removal'
 import { listWorktreesStrict } from '../catalog/worktree-listing'
+import { readTranslatedWorktreeGraph } from '../catalog/worktree-list-reader'
 import { isWorktreePathMissing } from '../../../workspaces/removal/worktree-removal-safety'
 import { runKeyedSerializedOperation } from '../../../../shared/concurrency/keyed-serialized-operations'
 import { removeMissingWorktreeRegistration } from './missing-worktree-registration-removal'
@@ -125,11 +126,12 @@ async function performRemoveWorktree(
         await runGitWorktreeRemove(
           [...longPathArgs, 'worktree', 'remove', '--force', '--', worktreePath],
           finalizationOptions,
+          worktreePath,
           true
         )
       }
     } else {
-      await runGitWorktreeRemove(args, execOptions)
+      await runGitWorktreeRemove(args, execOptions, worktreePath)
       await removeCheckoutLeftByGit(worktreePath, options)
     }
   })
@@ -147,19 +149,26 @@ async function performRemoveWorktree(
 async function runGitWorktreeRemove(
   args: string[],
   options: Parameters<typeof gitExecFileAsync>[1],
+  worktreePath: string,
   checkoutMayBePartiallyDeleted = false
 ): Promise<void> {
   try {
     await gitExecFileAsync(args, options)
   } catch (error) {
-    if (
-      error instanceof Error &&
-      'stderr' in error &&
-      typeof error.stderr === 'string' &&
-      /^fatal: cannot remove a locked working tree(?:, lock reason: |;(?: |$)|$)/.test(
-        error.stderr.split(/\r?\n/, 1)[0]
-      )
-    ) {
+    if (!(error instanceof Error && 'stderr' in error && typeof error.stderr === 'string')) {
+      throw error
+    }
+    const [diagnostic] = error.stderr.split(/\r?\n/, 1)
+    const refusedLock = /^fatal: cannot remove a locked working tree(?:, lock reason: |;(?: |$)|$)/
+    // Trace output can precede the diagnostic. A fresh listing also avoids matching path text.
+    const locked =
+      refusedLock.test(diagnostic) ||
+      (await readTranslatedWorktreeGraph(options.cwd, options)
+        .then((rows) =>
+          rows.some((row) => row.locked && areWorktreePathsEqual(row.path, worktreePath))
+        )
+        .catch(() => false))
+    if (locked) {
       throw new LockedWorktreeRemovalError(errorMessage(error), checkoutMayBePartiallyDeleted)
     }
     throw error

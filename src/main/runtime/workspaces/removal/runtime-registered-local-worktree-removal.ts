@@ -152,6 +152,7 @@ async function acceptRuntimeRegisteredLocalWorktreeRemoval(args: {
   }
   const { refreshed, guard, markerMissing } = prepared
   const removeLinkedPaths = !markerMissing && linkedPaths.length > 0
+  let removedLinkedPaths = false
 
   const background = removesInBackground(canonicalPath, localOptions)
   const prepare = async (): Promise<RemoveWorktreeResult> => {
@@ -164,7 +165,7 @@ async function acceptRuntimeRegisteredLocalWorktreeRemoval(args: {
       }
       await args.beforeCheckoutDelete?.(refreshed)
       if (removeLinkedPaths) {
-        await removeWorktreeLinkedPaths(canonicalPath, linkedPaths)
+        removedLinkedPaths = await removeWorktreeLinkedPaths(canonicalPath, linkedPaths)
       }
       accepted = true
     } finally {
@@ -181,7 +182,7 @@ async function acceptRuntimeRegisteredLocalWorktreeRemoval(args: {
         guard.verify,
         guard.markerOptions
       ).catch((error: unknown) => {
-        const refusal = removeLinkedPaths ? getLockedWorktreeRemovalRefusal(error) : undefined
+        const refusal = removedLinkedPaths ? getLockedWorktreeRemovalRefusal(error) : undefined
         if (refusal && !refusal.checkoutMayBePartiallyDeleted) {
           throw new LockedWorktreeRemovalError(refusal.message, true)
         }
