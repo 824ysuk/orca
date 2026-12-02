@@ -37,6 +37,9 @@ export function rejectedRemovalOutcome(
   if (!refusal) {
     return { outcome: 'failed', error: describeRemovalError(error) }
   }
+  if (refusal.lockObservedAfterFailure) {
+    return { outcome: 'failed', keepCause: 'git-locked', error: describeRemovalError(refusal) }
+  }
   return refusal.checkoutMayBePartiallyDeleted
     ? {
         outcome: 'failed',

@@ -6,6 +6,7 @@ import {
   LockedWorktreeRemovalError
 } from '../../../../shared/worktree/removal/removal'
 import { errorMessage } from '../../../../shared/errors/error-message'
+import { readGitCommandFailureStderr } from '../../../../shared/git/commands/git-command-failure-text'
 import { windowsLongPathGitArgs } from '../../../../shared/git/compatibility/windows-long-path-git-args'
 import { removeUnregisteredHostCheckout } from '../../../filesystem/host-tree-removal'
 import { withSpan } from '../../../observability/tracer'
@@ -155,21 +156,28 @@ async function runGitWorktreeRemove(
   try {
     await gitExecFileAsync(args, options)
   } catch (error) {
-    if (!(error instanceof Error && 'stderr' in error && typeof error.stderr === 'string')) {
+    const stderr = readGitCommandFailureStderr(error)
+    if (stderr === null) {
       throw error
     }
-    const [diagnostic] = error.stderr.split(/\r?\n/, 1)
+    const traceLine = /^\d{2}:\d{2}:\d{2}\.\d+ [\w/.-]+\.c:\d+\s+trace: /
+    const diagnostic = stderr.split(/\r?\n/).find((line) => !traceLine.test(line)) ?? ''
     const refusedLock = /^fatal: cannot remove a locked working tree(?:, lock reason: |;(?: |$)|$)/
-    // Trace output can precede the diagnostic. A fresh listing also avoids matching path text.
-    const locked =
-      refusedLock.test(diagnostic) ||
-      (await readTranslatedWorktreeGraph(options.cwd, options)
-        .then((rows) =>
-          rows.some((row) => row.locked && areWorktreePathsEqual(row.path, worktreePath))
-        )
-        .catch(() => false))
-    if (locked) {
+    if (refusedLock.test(diagnostic)) {
       throw new LockedWorktreeRemovalError(errorMessage(error), checkoutMayBePartiallyDeleted)
+    }
+    // A later lock protects the remaining siblings, but it may not explain this failure.
+    const locked = await readTranslatedWorktreeGraph(options.cwd, options)
+      .then((rows) =>
+        rows.some((row) => row.locked && areWorktreePathsEqual(row.path, worktreePath))
+      )
+      .catch(() => false)
+    if (locked) {
+      throw new LockedWorktreeRemovalError(
+        diagnostic || errorMessage(error),
+        checkoutMayBePartiallyDeleted,
+        true
+      )
     }
     throw error
   }

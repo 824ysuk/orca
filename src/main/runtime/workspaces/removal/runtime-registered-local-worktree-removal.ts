@@ -183,7 +183,11 @@ async function acceptRuntimeRegisteredLocalWorktreeRemoval(args: {
         guard.markerOptions
       ).catch((error: unknown) => {
         const refusal = removedLinkedPaths ? getLockedWorktreeRemovalRefusal(error) : undefined
-        if (refusal && !refusal.checkoutMayBePartiallyDeleted) {
+        if (
+          refusal &&
+          !refusal.checkoutMayBePartiallyDeleted &&
+          !refusal.lockObservedAfterFailure
+        ) {
           throw new LockedWorktreeRemovalError(refusal.message, true)
         }
         throw error

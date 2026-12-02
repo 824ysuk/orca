@@ -1,5 +1,5 @@
 // Real Git verifies deletion/refusal behavior.
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rename, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -103,6 +103,29 @@ describe('worktree removal against the real Git binary', () => {
       })
       expect(refusal).not.toBeInstanceOf(LockedWorktreeRemovalError)
       expect(await isRegistered(path)).toBe(true)
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps the original dirty checkout failure when a lock is observed afterward',
+    async () => {
+      await writeFile(join(worktreePath, 'dirty.txt'), 'untracked\n')
+      const failure = await removeWorktree(repoPath, worktreePath, false, {
+        observeChildTermination: (terminated, writes) => {
+          if (writes) {
+            void terminated.then(() =>
+              execFileSync('git', ['worktree', 'lock', worktreePath], { cwd: repoPath })
+            )
+          }
+        }
+      }).catch((error: unknown) => error)
+
+      expect(failure).toBeInstanceOf(LockedWorktreeRemovalError)
+      expect(failure).toMatchObject({
+        lockObservedAfterFailure: true,
+        message: expect.stringContaining('contains modified or untracked files')
+      })
+      expect(await isRegistered(worktreePath)).toBe(true)
     }
   )
 

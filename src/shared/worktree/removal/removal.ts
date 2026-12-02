@@ -27,7 +27,8 @@ export const LOCKED_WORKTREE_REMOVAL_PREFIX = 'Worktree is locked by Git.'
 export class LockedWorktreeRemovalError extends Error {
   constructor(
     message: string,
-    readonly checkoutMayBePartiallyDeleted = false
+    readonly checkoutMayBePartiallyDeleted = false,
+    readonly lockObservedAfterFailure = false
   ) {
     super(message)
   }

@@ -524,4 +524,10 @@ it('distinguishes a lock refusal from a path containing lock text or a partially
     keepCause: 'git-locked',
     error: 'Git locked the worktree after deletion began. Some checkout files may be gone.'
   })
+  const observedAfterFailure = new LockedWorktreeRemovalError('Original Git failure', false, true)
+  expect(rejectedRemovalOutcome(observedAfterFailure, 'merged')).toEqual({
+    outcome: 'failed',
+    keepCause: 'git-locked',
+    error: 'Original Git failure'
+  })
 })
