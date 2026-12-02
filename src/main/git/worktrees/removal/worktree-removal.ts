@@ -160,8 +160,8 @@ async function runGitWorktreeRemove(
     if (stderr === null) {
       throw error
     }
-    const traceLine = /^\d{2}:\d{2}:\d{2}\.\d+ [\w/.-]+\.c:\d+\s+trace: /
-    const diagnostic = stderr.split(/\r?\n/).find((line) => !traceLine.test(line)) ?? ''
+    // Git traces and path arguments can span lines, so never use a continuation as the verdict.
+    const [diagnostic] = stderr.split(/\r?\n/, 1)
     const refusedLock = /^fatal: cannot remove a locked working tree(?:, lock reason: |;(?: |$)|$)/
     if (refusedLock.test(diagnostic)) {
       throw new LockedWorktreeRemovalError(errorMessage(error), checkoutMayBePartiallyDeleted)

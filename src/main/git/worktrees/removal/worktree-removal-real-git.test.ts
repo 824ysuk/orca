@@ -97,12 +97,44 @@ describe('worktree removal against the real Git binary', () => {
       await git(['worktree', 'add', '-qb', 'dirty-feature', path], repoPath)
       await writeFile(join(path, 'dirty.txt'), 'untracked\n')
 
-      const refusal = await removeWorktree(repoPath, path).catch((error: unknown) => error)
-      expect(refusal).toMatchObject({
-        stderr: expect.stringContaining('\nfatal: cannot remove a locked working tree;')
-      })
-      expect(refusal).not.toBeInstanceOf(LockedWorktreeRemovalError)
+      for (const trace of ['0', '1']) {
+        vi.stubEnv('GIT_TRACE', trace)
+        try {
+          const refusal = await removeWorktree(repoPath, path).catch((error: unknown) => error)
+          expect(refusal).toMatchObject({
+            stderr: expect.stringContaining('\nfatal: cannot remove a locked working tree;')
+          })
+          expect(refusal).not.toBeInstanceOf(LockedWorktreeRemovalError)
+        } finally {
+          vi.unstubAllEnvs()
+        }
+      }
       expect(await isRegistered(path)).toBe(true)
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'uses the registered lock for protection when tracing obscures the removal diagnostic',
+    async () => {
+      vi.stubEnv('GIT_TRACE', '1')
+      try {
+        const failure = await removeWorktree(repoPath, worktreePath, false, {
+          beforeCheckoutDelete: async () => {
+            await git(
+              ['worktree', 'lock', '--reason', 'Fixture lock reason', worktreePath],
+              repoPath
+            )
+          }
+        }).catch((error: unknown) => error)
+        expect(failure).toBeInstanceOf(LockedWorktreeRemovalError)
+        expect(failure).toMatchObject({
+          lockObservedAfterFailure: true,
+          message: expect.not.stringContaining('Fixture lock reason')
+        })
+        expect(await isRegistered(worktreePath)).toBe(true)
+      } finally {
+        vi.unstubAllEnvs()
+      }
     }
   )
 
