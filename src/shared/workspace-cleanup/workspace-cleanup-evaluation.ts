@@ -39,6 +39,7 @@ export type WorkspaceCleanupKeepCause =
   | 'unpushed-commits'
   | 'ignored-files'
   | 'git-unknown'
+  | 'git-locked'
   | 'archive-unavailable'
   | 'archive-script'
   | 'removing'
@@ -69,6 +70,7 @@ const NOT_REMOVABLE_BLOCKERS: ReadonlySet<WorkspaceCleanupBlocker> = new Set([
 
 // Priority order: the first present blocker names the keep cause.
 const PROTECTIONS: readonly [WorkspaceCleanupBlocker, WorkspaceCleanupKeepCause][] = [
+  ['git-locked', 'git-locked'],
   ['active-workspace', 'active-workspace'],
   ['live-agent', 'agent-running'],
   ['bot-work-active', 'bot-work-active'],

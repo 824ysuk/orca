@@ -25,8 +25,11 @@ import { OrchestrationDb } from '../../runtime/orchestration/db/orchestration-db
 import { partialRuntimeStore } from '../../runtime/construction/test-context/runtime-store-partial-fixture'
 import type { RuntimeStore } from '../../runtime/construction/runtime-store-contract'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
+import { removeWorktree } from '../../git/worktrees/removal/worktree-removal'
 import { collectWorkspaceCleanupWorkspaces } from './workspace-cleanup-run-evidence'
 import { WorkspaceCleanupRunner } from './workspace-cleanup-runner'
+import { evaluateWorkspaceCleanupPass } from './workspace-cleanup-enabled-rules'
+import { removeWorkspacesForCleanup } from './workspace-cleanup-removal-step'
 import { readWorkspaceCleanupRunHistory } from './workspace-cleanup-run-history'
 
 const NOW = 1_800_000_000_000
@@ -403,4 +406,83 @@ describe('dedicated bot worktree qualification and human-only fast path', () => 
     expect(notifySpy).not.toHaveBeenCalled()
     expect(await readWorkspaceCleanupRunHistory(historyDir)).toEqual([])
   })
+})
+
+it('keeps a merged worktree while Git reports a lock in preview or on removal recheck', async () => {
+  const now = Date.now() + WORKSPACE_CLEANUP_RULE_GRACE_MS + 60_000
+  const branch = 'merged-feature'
+  const { repo, worktreePath, worktreeId } = createRealGitRepoAndWorktree({
+    branch,
+    commitFeature: true
+  })
+  git(repo.path, ['merge', '--no-edit', branch])
+  git(repo.path, ['push', 'origin', 'main'])
+  const headSha = git(worktreePath, ['rev-parse', 'HEAD'])
+  const rules = mergeWorkspaceCleanupRulesInput(getDefaultWorkspaceCleanupRules(), {
+    merged: { enabled: true }
+  })
+  const store = partialRuntimeStore({
+    getRepos: () => [repo],
+    getGitHubCache: () => ({
+      pr: { [`${repo.id}::${branch}`]: { data: makePR({ headSha }), fetchedAt: now } },
+      issue: {}
+    })
+  })
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: The runner uses only the listed runtime methods before removal.
+  const runtime = {
+    getWorktreePs: async () => ({
+      truncated: false,
+      worktrees: [makeSummary({ worktreeId, repoId: repo.id, path: worktreePath, branch })]
+    }),
+    getExistingOrchestrationDb: () => null,
+    getLocalProvider: () => ({ listProcesses: async () => [] }),
+    listTerminals: async () => ({ terminals: [], truncated: false })
+  } as unknown as OrcaRuntimeService
+  const historyDirectory = makeTempDir('orca-locked-cleanup-history-')
+  const runner = new WorkspaceCleanupRunner({ store, runtime, historyDirectory })
+  const keptEvaluation = { action: 'keep', cause: 'git-locked', reason: 'merged' }
+  git(repo.path, ['worktree', 'lock', worktreePath])
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  try {
+    expect((await runner.preview(rules)).rows[0]?.evaluation).toEqual(keptEvaluation)
+  } finally {
+    clock.mockRestore()
+  }
+
+  git(repo.path, ['worktree', 'unlock', worktreePath])
+  const [removal] = await evaluateWorkspaceCleanupPass({
+    store,
+    runtime,
+    historyDirectory,
+    globalRules: rules,
+    now
+  })
+  expect(removal?.evaluation).toEqual({ action: 'delete', reason: 'merged' })
+
+  git(repo.path, ['worktree', 'lock', '--reason', 'agent session (pid 2147483647)', worktreePath])
+  expect(
+    await removeWorkspacesForCleanup({
+      store,
+      runtime,
+      globalRules: () => rules,
+      removals: [{ workspace: removal.workspace, ref: worktreeId, reason: 'merged' }],
+      now: () => now
+    })
+  ).toEqual([
+    {
+      ref: worktreeId,
+      reason: 'merged',
+      outcome: { outcome: 'kept', keepCause: 'git-locked', reason: 'merged', keptOnRecheck: true }
+    }
+  ])
+
+  git(repo.path, ['worktree', 'unlock', worktreePath])
+  await expect(
+    removeWorktree(repo.path, worktreePath, false, {
+      beforeCheckoutDelete: async () => {
+        git(repo.path, ['worktree', 'lock', '--reason', 'late lock', worktreePath])
+      }
+    })
+  ).rejects.toThrow(/locked/i)
+  expect(git(worktreePath, ['rev-parse', '--show-toplevel'])).toBe(worktreePath)
 })

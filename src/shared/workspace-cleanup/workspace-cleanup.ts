@@ -65,6 +65,7 @@ export type WorkspaceCleanupBlocker =
   | 'open-pr'
   | 'ssh-disconnected'
   | 'git-status-error'
+  | 'git-locked'
   | 'dirty-files'
   | 'ignored-files'
   | 'unpushed-commits'
@@ -187,6 +188,7 @@ export type WorkspaceCleanupDismissArgs = {
 const WORKSPACE_CLEANUP_QUEUE_BLOCKERS: ReadonlySet<WorkspaceCleanupBlocker> = new Set([
   'main-worktree',
   'folder-repo',
+  'git-locked',
   'ssh-disconnected'
 ])
 

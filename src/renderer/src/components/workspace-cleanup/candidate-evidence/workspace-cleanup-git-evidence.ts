@@ -22,6 +22,7 @@ const GIT_DERIVED_BLOCKERS: ReadonlySet<WorkspaceCleanupBlocker> = new Set([
   'dirty-files',
   'ignored-files',
   'unpushed-commits',
+  'git-locked',
   'git-status-error',
   'unknown-base'
 ])

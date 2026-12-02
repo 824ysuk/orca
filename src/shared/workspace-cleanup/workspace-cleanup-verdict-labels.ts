@@ -36,6 +36,7 @@ export const WORKSPACE_CLEANUP_KEEP_CAUSE_LABELS: Record<WorkspaceCleanupKeepCau
   'unpushed-commits': 'unpushed commits',
   'ignored-files': 'ignored local files',
   'git-unknown': 'Git status unknown',
+  'git-locked': 'locked by Git',
   'archive-unavailable': 'archive not available',
   'archive-script': 'has an archive script',
   removing: 'already being removed',

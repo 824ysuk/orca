@@ -23803,7 +23803,8 @@
           "botWorkActiveBlocker": "Bot work active",
           "botWorkspaceSharedBlocker": "Needed by a bot",
           "botStorageUnverifiedBlocker": "Bot state unverified",
-          "openPrBlocker": "Open pull request"
+          "openPrBlocker": "Open pull request",
+          "gitLockedBlocker": "Locked by Git"
         },
         "confirm": {
           "title_one": "Delete {{count}} workspace?",
@@ -23831,7 +23832,8 @@
           "mainCheckout": "Can't delete the project's main checkout.",
           "uncommittedFiles_one": "{{count}} uncommitted file",
           "uncommittedFiles_other": "{{count}} uncommitted files",
-          "couldntCheck": "Couldn't check for changes"
+          "couldntCheck": "Couldn't check for changes",
+          "gitLocked": "This worktree is locked by Git."
         },
         "group": {
           "empty": "No workspaces here.",
@@ -24431,7 +24433,8 @@
           "botWorkActive": "Bot work still active",
           "botWorkspaceShared": "Still needed by a bot",
           "botStorageUnverified": "Couldn't verify bot state",
-          "openPr": "Pull request still open"
+          "openPr": "Pull request still open",
+          "gitLocked": "Locked by Git"
         },
         "trigger": {
           "startup": "On startup",

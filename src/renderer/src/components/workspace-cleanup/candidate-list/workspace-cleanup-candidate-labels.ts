@@ -81,6 +81,11 @@ export function getWorkspaceCleanupBlockerLabel(blocker: WorkspaceCleanupBlocker
         'auto.components.workspace.cleanup.candidateRow.gitStatusErrorBlocker',
         'Git status unavailable'
       )
+    case 'git-locked':
+      return translate(
+        'components.workspace.cleanup.candidateRow.gitLockedBlocker',
+        'Locked by Git'
+      )
     case 'dirty-files':
       return translate(
         'auto.components.workspace.cleanup.candidateRow.dirtyFilesBlocker',

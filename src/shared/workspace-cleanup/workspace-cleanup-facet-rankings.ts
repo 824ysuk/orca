@@ -16,6 +16,7 @@ import type { WorkspaceCleanupBlocker } from './workspace-cleanup'
 const BLOCKER_SEVERITY: Record<WorkspaceCleanupBlocker, number> = {
   'main-worktree': 100,
   'folder-repo': 95,
+  'git-locked': 94,
   'active-workspace': 90,
   pinned: 85,
   'live-agent': 80,

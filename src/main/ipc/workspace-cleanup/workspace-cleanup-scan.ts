@@ -220,14 +220,14 @@ async function scanRepoWorkspaces(
   const mergedWorktrees =
     repoIsFolder && includeAllWorkspaces
       ? listWorkspaceCleanupFolderWorkspaces(store, repo, repoOwnerCount)
-      : gitWorktrees.map((gitWorktree) => {
-          const worktreeId = `${repo.id}::${gitWorktree.path}`
+      : gitWorktrees.map((row) => {
+          const worktreeId = `${repo.id}::${row.path}`
           // Host-qualified first: the same repoId::path is a different checkout on each host.
           const hostMeta = readWorktreeMetaForHost(store, worktreeId, route.hostId)
           const meta = store.getWorktreeMeta(worktreeId)
           const ownedMeta =
             hostMeta ?? (isWorktreeMetaOwnedByRepo(repo, meta, repoOwnerCount) ? meta : undefined)
-          return mergeWorktree(repo.id, gitWorktree, ownedMeta, repo.displayName)
+          return { ...mergeWorktree(repo.id, row, ownedMeta, repo.displayName), locked: row.locked }
         })
   // Full-list views filter client-side; age thresholds here would hide workspaces from every view.
   const candidateWorktrees = targetWorktreeIds

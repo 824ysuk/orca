@@ -30,6 +30,9 @@ function getCannotDeleteText(candidate: WorkspaceCleanupCandidate, t: Translate)
       { host: getWorkspaceCleanupCandidateHostLabel(candidate, t) }
     )
   }
+  if (candidate.blockers.includes('git-locked')) {
+    return t('components.workspace.cleanup.row.gitLocked', 'This worktree is locked by Git.')
+  }
   return t(
     'components.workspace.cleanup.row.mainCheckout',
     "Can't delete the project's main checkout."
