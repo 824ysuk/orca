@@ -9,6 +9,10 @@ import { parseWorktreeList } from '../../../shared/git/worktrees/git-worktree-po
 import type { Repo } from '../../../shared/repository/repo-types'
 import type { RuntimeWorktreePsSummary } from '../../../shared/worktree/catalog/runtime-worktree-contracts'
 import {
+  differentCheckoutAtPathError,
+  LockedWorktreeRemovalError
+} from '../../../shared/worktree/removal/removal'
+import {
   folderWorkspaceKey,
   worktreeWorkspaceKey
 } from '../../../shared/workspace/identity/workspace-scope'
@@ -33,6 +37,7 @@ import { WorkspaceCleanupRunner } from './workspace-cleanup-runner'
 import { evaluateWorkspaceCleanupPass } from './workspace-cleanup-enabled-rules'
 import { removeWorkspacesForCleanup } from './workspace-cleanup-removal-step'
 import { readWorkspaceCleanupRunHistory } from './workspace-cleanup-run-history'
+import { rejectedRemovalOutcome } from './workspace-cleanup-run-summary'
 
 const NOW = 1_800_000_000_000
 const OLD_ACTIVITY = NOW - WORKSPACE_CLEANUP_RULE_GRACE_MS - 60_000
@@ -496,4 +501,18 @@ it('keeps a merged worktree while Git reports a lock in preview or on removal re
   expect(
     areWorktreePathsEqual(git(worktreePath, ['rev-parse', '--show-toplevel']), worktreePath)
   ).toBe(true)
+})
+
+it('distinguishes a lock refusal from a path containing lock text or a partially deleted checkout', () => {
+  const identityError = differentCheckoutAtPathError('/example/cannot remove a locked working tree')
+  expect(rejectedRemovalOutcome(identityError, 'merged')).toEqual({
+    outcome: 'failed',
+    error: identityError.message
+  })
+  const partial = new LockedWorktreeRemovalError('private reason', true)
+  expect(rejectedRemovalOutcome(partial, 'merged')).toEqual({
+    outcome: 'failed',
+    keepCause: 'git-locked',
+    error: 'Git locked the worktree after deletion began. Some checkout files may be gone.'
+  })
 })

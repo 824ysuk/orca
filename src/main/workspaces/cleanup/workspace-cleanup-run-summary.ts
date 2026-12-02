@@ -4,7 +4,7 @@ import type {
 } from '../../../shared/workspace-cleanup/workspace-cleanup-evaluation'
 import { hasWorktreeAtRiskLocalFiles } from '../../../shared/worktree/removal/at-risk-local-files'
 import { errorMessage } from '../../../shared/errors/error-message'
-import { isLockedWorktreeRemovalError } from '../../../shared/worktree/removal/removal'
+import { LockedWorktreeRemovalError } from '../../../shared/worktree/removal/removal'
 import {
   WORKSPACE_CLEANUP_REPORT_ROW_LIMIT,
   WORKSPACE_CLEANUP_ROW_IGNORED_FILE_LIMIT,
@@ -33,9 +33,18 @@ export function rejectedRemovalOutcome(
   error: unknown,
   reason: NonNullable<WorkspaceCleanupRunRow['reason']>
 ): RemovalOutcome {
-  return isLockedWorktreeRemovalError(errorMessage(error))
-    ? { outcome: 'kept', reason, keepCause: 'git-locked', keptOnRecheck: true }
-    : { outcome: 'failed', error: describeRemovalError(error) }
+  const refusal =
+    error instanceof LockedWorktreeRemovalError ? error : error instanceof Error && error.cause
+  if (!(refusal instanceof LockedWorktreeRemovalError)) {
+    return { outcome: 'failed', error: describeRemovalError(error) }
+  }
+  return refusal.checkoutMayBePartiallyDeleted
+    ? {
+        outcome: 'failed',
+        keepCause: 'git-locked',
+        error: 'Git locked the worktree after deletion began. Some checkout files may be gone.'
+      }
+    : { outcome: 'kept', reason, keepCause: 'git-locked', keptOnRecheck: true }
 }
 
 /** What the evidence already says about a row, for its label; no new Git reads. */

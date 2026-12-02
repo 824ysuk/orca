@@ -28,7 +28,11 @@ export async function listCleanupGitWorktrees(
   repo: Repo,
   repoIsFolder: boolean,
   signal?: AbortSignal
-): Promise<{ route: WorkspaceCleanupGitRoute; gitWorktrees: GitWorktreeInfo[] }> {
+): Promise<{
+  route: WorkspaceCleanupGitRoute
+  gitWorktrees: GitWorktreeInfo[]
+  lockCheckedAt?: number
+}> {
   const route = resolveWorkspaceCleanupRepoGitRoute(repo)
   if (repoIsFolder) {
     return { route, gitWorktrees: [createFolderWorktree(repo)] }
@@ -37,15 +41,13 @@ export async function listCleanupGitWorktrees(
     return { route, gitWorktrees: [] }
   }
   const localGitOptions = getLocalProjectWorktreeGitOptions(store, repo)
-  return {
-    route,
-    gitWorktrees: await withWorkspaceCleanupTimeout(
-      (signal) => listRepoWorktreeGraph(repo, { ...localGitOptions, signal }),
-      WORKSPACE_CLEANUP_GIT_READ_TIMEOUT_MS,
-      'Timed out listing worktrees.',
-      signal
-    )
-  }
+  const gitWorktrees = await withWorkspaceCleanupTimeout(
+    (signal) => listRepoWorktreeGraph(repo, { ...localGitOptions, signal }),
+    WORKSPACE_CLEANUP_GIT_READ_TIMEOUT_MS,
+    'Timed out listing worktrees.',
+    signal
+  )
+  return { route, gitWorktrees, lockCheckedAt: Date.now() }
 }
 
 export function handleRepoWorktreeListError(args: {

@@ -4,7 +4,6 @@ import type { PRInfo } from '../../../shared/github/pull-requests/pull-request-t
 import type { PRCacheView } from '../../../shared/sidebar-list/feed-facts/workspace-review-facts'
 import { readWorktreeMetaForHost } from '../../persistence/host-qualified-worktree-meta'
 import type { Repo } from '../../../shared/repository/repo-types'
-import type { GitWorktreeInfo } from '../../../shared/worktree/types'
 import { mergeWorktree } from '../worktrees/metadata/worktree-metadata-merge'
 import type {
   WorkspaceCleanupAutomationRunLookup,
@@ -17,7 +16,6 @@ import {
   handleRepoWorktreeListError,
   listCleanupGitWorktrees
 } from './workspace-cleanup-worktree-listing'
-import type { WorkspaceCleanupGitRoute } from './workspace-cleanup-git-route'
 import { shouldScanBroadWorkspaceCleanupWorktree } from './workspace-cleanup-scan-eligibility'
 import {
   resolvePersistedWorkspaceCleanupActivityWorktree,
@@ -177,13 +175,10 @@ async function scanRepoWorkspaces(
   } = args
   const errors: WorkspaceCleanupScanResult['errors'] = []
   const repoIsFolder = isFolderRepo(repo)
-  let route: WorkspaceCleanupGitRoute
-  let gitWorktrees: GitWorktreeInfo[] = []
+  let discovery: Awaited<ReturnType<typeof listCleanupGitWorktrees>>
 
   try {
-    const discovered = await listCleanupGitWorktrees(store, repo, repoIsFolder, signal)
-    route = discovered.route
-    gitWorktrees = discovered.gitWorktrees
+    discovery = await listCleanupGitWorktrees(store, repo, repoIsFolder, signal)
   } catch (error) {
     if (error instanceof WorkspaceCleanupScanCancelledError) {
       throw error
@@ -197,6 +192,7 @@ async function scanRepoWorkspaces(
     })
   }
 
+  const { route, gitWorktrees, lockCheckedAt } = discovery
   if (route.kind === 'ssh') {
     // Full lists retain unreachable workspaces as blocked; legacy scans omit uninspectable hosts.
     const candidates =
@@ -267,7 +263,7 @@ async function scanRepoWorkspaces(
         persistedActivityWorktree,
         scannedAt
       )
-      const worktreeWithActivity =
+      const resolved =
         activityStatsUnavailable ||
         (targetWorktreeIds ? !refreshTargetActivity : persistedActivityIsRecent)
           ? persistedActivityWorktree
@@ -280,7 +276,7 @@ async function scanRepoWorkspaces(
               signal,
               fsActivityCache
             )
-      const isInactive = isWorkspaceInactiveForCleanup(worktreeWithActivity, scannedAt)
+      const isInactive = isWorkspaceInactiveForCleanup(resolved, scannedAt)
       if (!targetWorktreeIds && !includeAllWorkspaces && !isInactive) {
         return null
       }
@@ -288,16 +284,17 @@ async function scanRepoWorkspaces(
         onWorktreesDiscovered?.(1)
       }
       const candidate = await buildWorkspaceCleanupCandidate({
+        lockCheckedAt,
         repo,
-        worktree: worktreeWithActivity,
+        worktree: resolved,
         scannedAt,
         route,
         prCache,
         // Defer Git for active rows during fleet scans; forced removal preflight reads fresh evidence.
-        skipGit: skipGitWorktreeIds.has(worktreeWithActivity.id) || !isInactive,
+        skipGit: skipGitWorktreeIds.has(resolved.id) || !isInactive,
         forceGitCheck: Boolean(targetWorktreeIds),
         findAutomationRun,
-        releasedWorker: findReleasedWorker(worktreeWithActivity, mergedWorktrees),
+        releasedWorker: findReleasedWorker(resolved, mergedWorktrees),
         signal,
         repoRefs
       }).catch((error) => {
@@ -305,7 +302,7 @@ async function scanRepoWorkspaces(
           throw error
         }
         console.error('Workspace cleanup candidate scan failed', error)
-        return buildWorkspaceCleanupCandidateFromError(repo, worktreeWithActivity, scannedAt)
+        return buildWorkspaceCleanupCandidateFromError(repo, resolved, scannedAt, lockCheckedAt)
       })
       onCandidateScanned?.(candidate)
       return candidate

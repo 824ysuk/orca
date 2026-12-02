@@ -9,6 +9,7 @@ import {
   assertWorktreeUnlockedForRemoval,
   createLockedWorktreeRemovalError,
   differentCheckoutAtPathError,
+  LockedWorktreeRemovalError,
   unregisteredFolderRefusal
 } from '../../../../shared/worktree/removal/removal'
 import { readCheckoutMarkerState } from '../../../workspaces/removal/worktree-removal-gitdir-identity'
@@ -76,7 +77,12 @@ export async function removeWindowsCheckout(
         },
         false,
         checkClean
-      )
+      ).catch((error: unknown) => {
+        if (!checkClean && error instanceof LockedWorktreeRemovalError) {
+          throw new LockedWorktreeRemovalError(error.message, true)
+        }
+        throw error
+      })
     },
     options.checkoutDeleteSignal,
     async (): Promise<boolean> => {
@@ -86,23 +92,15 @@ export async function removeWindowsCheckout(
         }
         return false
       }
-      if (pinnedMarker !== undefined) {
-        const current = await readCheckoutMarkerState(root, options)
-        throwIfSignalAborted(options.checkoutDeleteSignal)
-        if (current.kind === 'absent') {
-          return false
-        }
-        if (current.kind !== 'file' || current.identity !== pinnedMarker) {
-          throw differentCheckoutAtPathError(root)
-        }
-      } else if (await nativeWindowsMarkerMissing(root, options)) {
+      const marker = await verifyPinnedWindowsMarker(root, options, pinnedMarker)
+      if (!marker) {
         return false
       }
       await assertWindowsCheckoutUnlocked(
-        await readWindowsCheckoutAdmin(root),
+        resolve(root, marker.gitdir),
         options.checkoutDeleteSignal
       )
-      return true
+      return (await verifyPinnedWindowsMarker(root, options, pinnedMarker)) !== null
     }
   )
 }
@@ -278,6 +276,22 @@ async function readWindowsCheckoutAdmin(root: string): Promise<string> {
       .trim()
       .replace(/^gitdir:\s*/i, '')
   )
+}
+
+async function verifyPinnedWindowsMarker(
+  root: string,
+  options: RemoveWorktreeOptions,
+  expectedMarker: string | undefined
+) {
+  const current = await readCheckoutMarkerState(root, options)
+  throwIfSignalAborted(options.checkoutDeleteSignal)
+  if (current.kind === 'absent') {
+    return null
+  }
+  if (current.kind !== 'file' || current.identity !== expectedMarker) {
+    throw differentCheckoutAtPathError(root)
+  }
+  return current
 }
 
 async function assertWindowsCheckoutUnlocked(admin: string, signal?: AbortSignal): Promise<void> {

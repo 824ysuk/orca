@@ -24,6 +24,15 @@ export function unconfirmedCheckoutAtPathError(worktreePath: string): Error {
 
 export const LOCKED_WORKTREE_REMOVAL_PREFIX = 'Worktree is locked by Git.'
 
+export class LockedWorktreeRemovalError extends Error {
+  constructor(
+    message: string,
+    readonly checkoutMayBePartiallyDeleted = false
+  ) {
+    super(message)
+  }
+}
+
 export const UNSTOPPED_PTY_REMOVAL_PREFIX = 'Failed to physically stop every PTY for worktree:'
 
 // Keep force hints and classifiers together so recommended actions remain visible (#11960).
@@ -80,9 +89,9 @@ export function isProvenLiveStructuredSessionRemovalError(error: string): boolea
   )
 }
 
-export function createLockedWorktreeRemovalError(lockReason?: string): Error {
+export function createLockedWorktreeRemovalError(lockReason?: string): LockedWorktreeRemovalError {
   const reason = lockReason?.trim()
-  return new Error(
+  return new LockedWorktreeRemovalError(
     reason
       ? `${LOCKED_WORKTREE_REMOVAL_PREFIX} Lock reason: ${reason}. Run git worktree unlock <worktree-path> from its repository, then retry deletion.`
       : `${LOCKED_WORKTREE_REMOVAL_PREFIX} Run git worktree unlock <worktree-path> from its repository, then retry deletion.`

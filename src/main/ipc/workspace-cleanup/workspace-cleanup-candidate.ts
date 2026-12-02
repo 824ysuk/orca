@@ -31,6 +31,7 @@ import type { WorkspaceCleanupReleasedWorker } from './workspace-cleanup-orchest
 import type { WorkspaceCleanupRepoRefs } from './workspace-cleanup-merge-evidence'
 
 export async function buildWorkspaceCleanupCandidate(args: {
+  lockCheckedAt?: number
   repo: Repo
   worktree: Worktree
   scannedAt: number
@@ -118,7 +119,7 @@ export async function buildWorkspaceCleanupCandidate(args: {
       upstreamAhead: gitEvidence.upstreamAhead,
       upstreamBehind: gitEvidence.upstreamBehind,
       checkedAt: gitEvidence.checkedAt,
-      ...(!repoIsFolder ? { lockCheckedAt: scannedAt } : {}),
+      lockCheckedAt: args.lockCheckedAt,
       ...(gitEvidence.dirtyFileCount !== undefined
         ? { dirtyFileCount: gitEvidence.dirtyFileCount }
         : {}),
@@ -146,7 +147,8 @@ export async function buildWorkspaceCleanupCandidate(args: {
 export function buildWorkspaceCleanupCandidateFromError(
   repo: Repo,
   worktree: Worktree,
-  scannedAt: number
+  scannedAt: number,
+  lockCheckedAt?: number
 ): WorkspaceCleanupCandidate {
   return {
     worktreeId: worktree.id,
@@ -167,7 +169,7 @@ export function buildWorkspaceCleanupCandidateFromError(
       upstreamAhead: null,
       upstreamBehind: null,
       checkedAt: scannedAt,
-      ...(!isFolderRepo(repo) ? { lockCheckedAt: scannedAt } : {})
+      lockCheckedAt
     },
     fingerprint: createWorkspaceCleanupFingerprint({
       branch: shortWorkspaceCleanupBranchName(worktree.branch),

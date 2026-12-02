@@ -18,7 +18,9 @@ export async function isStaleLocalWorktreeRegistration(
   try {
     assertWorktreeUnlockedForRemoval(registeredWorktree)
   } catch (error) {
-    throw new Error(formatWorktreeRemovalError(error, canonicalWorktreePath, force))
+    throw new Error(formatWorktreeRemovalError(error, canonicalWorktreePath, force), {
+      cause: error
+    })
   }
   return (
     !usesNativeWindowsRemoval(canonicalWorktreePath, localWorktreeGitOptions) &&

@@ -27,7 +27,7 @@ export type LocalWorktreeFilesystemOptions = {
 
 export type CheckoutMarkerState =
   | { kind: 'absent' }
-  | { kind: 'file'; identity: string }
+  | { kind: 'file'; identity: string; gitdir: string }
   | { kind: 'other' }
 
 export type CheckoutRootState =
@@ -255,7 +255,7 @@ export async function readWslCheckoutMarkerState(
   const ino = header.slice('file:'.length).trim()
   const rest = newline === -1 ? '' : stdout.slice(newline + 1)
   const gitdir = parseGitdirMarkerPayload(rest)
-  return ino && gitdir ? { kind: 'file', identity: `${gitdir}#${ino}` } : { kind: 'other' }
+  return ino && gitdir ? { kind: 'file', identity: `${gitdir}#${ino}`, gitdir } : { kind: 'other' }
 }
 
 /** `markerLast` keeps the entry `.git` resolves to (matched by identity, so a case-folding mount's `.GIT` stays too, and a differently cased sibling is removed first) until everything else is gone, so a failed delete still proves whose folder it is. */

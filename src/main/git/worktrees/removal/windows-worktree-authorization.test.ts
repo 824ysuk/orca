@@ -59,6 +59,7 @@ import { _resetWorktreeScanCacheForTests } from '../catalog/worktree-scan-cache'
 
 const originalPlatform = process.platform
 const root = 'C:/checkout/feature'
+const scratchDirs: string[] = []
 const row: GitWorktreeInfo = {
   path: root,
   branch: 'refs/heads/feature',
@@ -100,9 +101,16 @@ afterEach(() => {
   Object.defineProperty(process, 'platform', { configurable: true, value: originalPlatform })
   vi.resetAllMocks()
   _resetWorktreeScanCacheForTests()
+  for (const dir of scratchDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 it('joins held children before cancelling the real repeated delete-time authorization', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'orca-win-delete-recheck-'))
+  scratchDirs.push(scratch)
+  writeFileSync(join(scratch, '.git'), 'gitdir: C:/repo/.git/worktrees/feature\n')
+  const registered = { ...row, path: scratch }
   const controller = new AbortController()
   const sibling = Promise.withResolvers<void>()
   const childrenStarted = Promise.withResolvers<void>()
@@ -114,15 +122,15 @@ it('joins held children before cancelling the real repeated delete-time authoriz
   })
   // Initial clean authorization and its recursive proof, then the post-child recheck.
   graph
-    .mockImplementationOnce(async () => [row])
-    .mockImplementationOnce(async () => [row])
+    .mockImplementationOnce(async () => [registered])
+    .mockImplementationOnce(async () => [registered])
     .mockImplementationOnce(async (_repo, options) => {
       repeated.resolve()
       await waitForPromiseWithSignal(new Promise<never>(() => {}), options.signal)
       throwIfSignalAborted(options.signal)
-      return [row]
+      return [registered]
     })
-  const pending = removeWindowsCheckout('C:/repo', root, false, {
+  const pending = removeWindowsCheckout('C:/repo', scratch, false, {
     checkoutDeleteSignal: controller.signal
   })
   const outcome = pending
@@ -250,6 +258,32 @@ it('keeps checkout files when Git locks the worktree during directory enumeratio
     ).rejects.toThrow('Worktree is locked by Git')
 
     expect(removeChild).not.toHaveBeenCalled()
+    expect(unlink).not.toHaveBeenCalled()
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+it('reports possible partial deletion when Git locks the worktree after child removal', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'orca-win-post-delete-lock-'))
+  try {
+    const gitFile = join(scratch, '.git')
+    writeFileSync(gitFile, 'gitdir: C:/repo/.git/worktrees/feature\n')
+    const initialIno = lstatSync(gitFile, { bigint: true }).ino
+    removeChild.mockImplementationOnce(async () => {
+      stat.mockResolvedValue({
+        isDirectory: () => true,
+        isSymbolicLink: () => false,
+        dev: 1,
+        ino: 1
+      })
+    })
+
+    await expect(
+      removeWindowsCheckout('C:/repo', scratch, true, {
+        expectedMarker: `C:/repo/.git/worktrees/feature#${initialIno}`
+      })
+    ).rejects.toMatchObject({ checkoutMayBePartiallyDeleted: true })
     expect(unlink).not.toHaveBeenCalled()
   } finally {
     rmSync(scratch, { recursive: true, force: true })

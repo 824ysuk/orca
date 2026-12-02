@@ -106,7 +106,7 @@ export async function readCheckoutMarkerState(
       continue
     }
     const gitdir = parseGitdirMarkerPayload(contents)
-    return gitdir ? { kind: 'file', identity: `${gitdir}#${entry.ino}` } : { kind: 'other' }
+    return gitdir ? { kind: 'file', identity: `${gitdir}#${entry.ino}`, gitdir } : { kind: 'other' }
   }
   return { kind: 'other' }
 }

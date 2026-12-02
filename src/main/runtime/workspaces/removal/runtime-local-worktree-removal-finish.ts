@@ -3,6 +3,7 @@ import {
   isCheckoutRegisteredOrUnknown
 } from '../../../workspaces/removal/worktree-removal-leftover'
 import type { GitWorktreeInfo } from '../../../../shared/worktree/types'
+import { LockedWorktreeRemovalError } from '../../../../shared/worktree/removal/removal'
 import { usesNativeWindowsRemoval } from '../../../git/worktrees/removal/windows-worktree-removal'
 import type { RemoveWorktreeResult } from '../../../../shared/worktree/create-types'
 import {
@@ -54,6 +55,11 @@ export async function finishRuntimeLocalWorktreeRemoval(
       // A refused identity check deleted nothing; recovery must not delete someone else's folder.
       if (error instanceof CheckoutIdentityRefusal || native) {
         throw error
+      }
+      if (error instanceof LockedWorktreeRemovalError) {
+        throw new Error(formatWorktreeRemovalError(error, canonicalPath, args.force), {
+          cause: error
+        })
       }
       let trashed = false
       const onTrashed = (trashPath: string) => {

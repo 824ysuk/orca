@@ -1,6 +1,7 @@
 import { lstat, rmdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { waitForPromiseWithSignal } from '../../../../shared/concurrency/abort-signal-reason'
+import { LockedWorktreeRemovalError } from '../../../../shared/worktree/removal/removal'
 import { removeTree } from '../../../../shared/file-write/windows-transient-lock-removal'
 import {
   isMissingGitAdminEntry,
@@ -31,7 +32,7 @@ async function assertWorktreeAdminUnlocked(adminDir: string, signal?: AbortSigna
     throw error
   }
   const reason = (await readGitAdminFile(lockedPath, signal).catch(() => null))?.trim()
-  throw new Error(
+  throw new LockedWorktreeRemovalError(
     reason
       ? `cannot remove a locked working tree, lock reason: ${reason}`
       : 'cannot remove a locked working tree'

@@ -1,7 +1,11 @@
 import { lstat } from 'node:fs/promises'
 import { gitEnvWithoutYesNoPrompt } from '../../command-runner/git-environment/git-no-prompt-env'
 import type { RemoveWorktreeResult } from '../../../../shared/worktree/create-types'
-import { assertWorktreeUnlockedForRemoval } from '../../../../shared/worktree/removal/removal'
+import {
+  assertWorktreeUnlockedForRemoval,
+  LockedWorktreeRemovalError
+} from '../../../../shared/worktree/removal/removal'
+import { errorMessage } from '../../../../shared/errors/error-message'
 import { windowsLongPathGitArgs } from '../../../../shared/git/compatibility/windows-long-path-git-args'
 import { removeUnregisteredHostCheckout } from '../../../filesystem/host-tree-removal'
 import { withSpan } from '../../../observability/tracer'
@@ -118,13 +122,14 @@ async function performRemoveWorktree(
             `Worktree path appeared during deletion: ${worktreePath}. Retry deletion.`
           )
         }
-        await gitExecFileAsync(
+        await runGitWorktreeRemove(
           [...longPathArgs, 'worktree', 'remove', '--force', '--', worktreePath],
-          finalizationOptions
+          finalizationOptions,
+          true
         )
       }
     } else {
-      await gitExecFileAsync(args, execOptions)
+      await runGitWorktreeRemove(args, execOptions)
       await removeCheckoutLeftByGit(worktreePath, options)
     }
   })
@@ -137,6 +142,26 @@ async function performRemoveWorktree(
   }
 
   return deleteBranchOfRemovedWorktree(repoPath, branchName, branchHead, options)
+}
+
+async function runGitWorktreeRemove(
+  args: string[],
+  options: Parameters<typeof gitExecFileAsync>[1],
+  checkoutMayBePartiallyDeleted = false
+): Promise<void> {
+  try {
+    await gitExecFileAsync(args, options)
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'stderr' in error &&
+      typeof error.stderr === 'string' &&
+      /^fatal: cannot remove a locked working tree(?:,|\r?$)/m.test(error.stderr)
+    ) {
+      throw new LockedWorktreeRemovalError(errorMessage(error), checkoutMayBePartiallyDeleted)
+    }
+    throw error
+  }
 }
 
 function deleteBranchOfRemovedWorktree(
