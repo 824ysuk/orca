@@ -173,8 +173,11 @@ async function runGitWorktreeRemove(
       )
       .catch(() => false)
     if (locked) {
+      const traceLine = /^\d{2}:\d{2}:\d{2}\.\d+ [\w/.-]+\.c:\d+\s+trace: /
       throw new LockedWorktreeRemovalError(
-        diagnostic || errorMessage(error),
+        traceLine.test(diagnostic)
+          ? 'Git failed to remove the worktree. Its registration is now locked.'
+          : diagnostic || errorMessage(error),
         checkoutMayBePartiallyDeleted,
         true
       )

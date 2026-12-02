@@ -129,7 +129,7 @@ describe('worktree removal against the real Git binary', () => {
         expect(failure).toBeInstanceOf(LockedWorktreeRemovalError)
         expect(failure).toMatchObject({
           lockObservedAfterFailure: true,
-          message: expect.not.stringContaining('Fixture lock reason')
+          message: 'Git failed to remove the worktree. Its registration is now locked.'
         })
         expect(await isRegistered(worktreePath)).toBe(true)
       } finally {
