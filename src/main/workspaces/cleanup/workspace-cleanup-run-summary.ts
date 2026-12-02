@@ -4,7 +4,7 @@ import type {
 } from '../../../shared/workspace-cleanup/workspace-cleanup-evaluation'
 import { hasWorktreeAtRiskLocalFiles } from '../../../shared/worktree/removal/at-risk-local-files'
 import { errorMessage } from '../../../shared/errors/error-message'
-import { LockedWorktreeRemovalError } from '../../../shared/worktree/removal/removal'
+import { getLockedWorktreeRemovalRefusal } from '../../../shared/worktree/removal/removal'
 import {
   WORKSPACE_CLEANUP_REPORT_ROW_LIMIT,
   WORKSPACE_CLEANUP_ROW_IGNORED_FILE_LIMIT,
@@ -33,9 +33,8 @@ export function rejectedRemovalOutcome(
   error: unknown,
   reason: NonNullable<WorkspaceCleanupRunRow['reason']>
 ): RemovalOutcome {
-  const refusal =
-    error instanceof LockedWorktreeRemovalError ? error : error instanceof Error && error.cause
-  if (!(refusal instanceof LockedWorktreeRemovalError)) {
+  const refusal = getLockedWorktreeRemovalRefusal(error)
+  if (!refusal) {
     return { outcome: 'failed', error: describeRemovalError(error) }
   }
   return refusal.checkoutMayBePartiallyDeleted

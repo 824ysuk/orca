@@ -2,7 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useMountedRef } from '@/hooks/useMountedRef'
 
 import { getWorkspaceCleanupCandidateIdentity } from '../../../../../shared/workspace-cleanup/workspace-cleanup-host-identity'
-import { selectWorkspaceCleanupGitEvidenceTargets } from './workspace-cleanup-git-evidence'
+import {
+  retainNewerWorkspaceCleanupLocks,
+  selectWorkspaceCleanupGitEvidenceTargets,
+  type WorkspaceCleanupGitEvidence
+} from './workspace-cleanup-git-evidence'
 import {
   type WorkspaceCleanupCandidate,
   WORKSPACE_CLEANUP_TARGET_BATCH_LIMIT as WORKSPACE_CLEANUP_GIT_EVIDENCE_MAX_TARGETS
@@ -16,7 +20,7 @@ import {
 
 export type WorkspaceCleanupGitEvidenceState = {
   /** Focused re-scan results, keyed by host-qualified identity. */
-  evidenceByIdentity: ReadonlyMap<string, WorkspaceCleanupCandidate>
+  evidenceByIdentity: ReadonlyMap<string, WorkspaceCleanupGitEvidence>
   pendingWorktreeIds: ReadonlySet<string>
   checkedCount: number
   totalCount: number
@@ -41,7 +45,7 @@ export function useWorkspaceCleanupGitEvidence({
 }): WorkspaceCleanupGitEvidenceState {
   const mountedRef = useMountedRef()
   const [state, setState] = useState<WorkspaceCleanupGitEvidenceState>(EMPTY_EVIDENCE)
-  const evidenceRef = useRef(new Map<string, WorkspaceCleanupCandidate>())
+  const evidenceRef = useRef(new Map<string, WorkspaceCleanupGitEvidence>())
   const attemptedRef = useRef(new Set<string>())
   const queueRef = useRef<string[]>([])
   const queuedRef = useRef(new Set<string>())
@@ -144,7 +148,9 @@ export function useWorkspaceCleanupGitEvidence({
       // Closing keeps evidence so the exit animation does not flash "Git status unknown"; reopening resets it.
       if (!closing) {
         attemptedRef.current.clear()
-        evidenceRef.current.clear()
+        evidenceRef.current = wasEnabled
+          ? retainNewerWorkspaceCleanupLocks(candidates, evidenceRef.current)
+          : new Map()
       }
       totalRef.current = 0
       publishDirtyRef.current = true

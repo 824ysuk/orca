@@ -33,6 +33,14 @@ export class LockedWorktreeRemovalError extends Error {
   }
 }
 
+export function getLockedWorktreeRemovalRefusal(
+  error: unknown
+): LockedWorktreeRemovalError | undefined {
+  const refusal =
+    error instanceof LockedWorktreeRemovalError ? error : error instanceof Error && error.cause
+  return refusal instanceof LockedWorktreeRemovalError ? refusal : undefined
+}
+
 export const UNSTOPPED_PTY_REMOVAL_PREFIX = 'Failed to physically stop every PTY for worktree:'
 
 // Keep force hints and classifiers together so recommended actions remain visible (#11960).

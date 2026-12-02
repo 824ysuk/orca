@@ -78,13 +78,47 @@ export function selectWorkspaceCleanupGitEvidenceTargets(
 // each streamed batch cost O(rows with evidence).
 const mergedEvidenceCache = new WeakMap<
   WorkspaceCleanupCandidate,
-  { evidence: WorkspaceCleanupCandidate; merged: WorkspaceCleanupCandidate }
+  { evidence: WorkspaceCleanupGitEvidence; merged: WorkspaceCleanupCandidate }
 >()
+
+type LockEvidence = Pick<WorkspaceCleanupCandidate, 'blockers'> & {
+  git: Pick<WorkspaceCleanupCandidate['git'], 'lockCheckedAt'>
+}
+export type WorkspaceCleanupGitEvidence = LockEvidence | WorkspaceCleanupCandidate
+
+function hasPreferredLockObservation(candidate: LockEvidence, evidence: LockEvidence): boolean {
+  const candidateLockAt = candidate.git.lockCheckedAt ?? -Infinity
+  const evidenceLockAt = evidence.git.lockCheckedAt ?? -Infinity
+  return (
+    evidenceLockAt > candidateLockAt ||
+    (evidenceLockAt === candidateLockAt &&
+      evidence.blockers.includes('git-locked') &&
+      !candidate.blockers.includes('git-locked'))
+  )
+}
+
+export function retainNewerWorkspaceCleanupLocks(
+  candidates: readonly WorkspaceCleanupCandidate[],
+  evidenceByIdentity: ReadonlyMap<string, WorkspaceCleanupGitEvidence>
+): Map<string, WorkspaceCleanupGitEvidence> {
+  const retained = new Map<string, WorkspaceCleanupGitEvidence>()
+  for (const candidate of candidates) {
+    const identity = getWorkspaceCleanupCandidateIdentity(candidate)
+    const evidence = evidenceByIdentity.get(identity)
+    if (evidence && hasPreferredLockObservation(candidate, evidence)) {
+      retained.set(identity, {
+        blockers: evidence.blockers.filter((blocker) => blocker === 'git-locked'),
+        git: { lockCheckedAt: evidence.git.lockCheckedAt }
+      })
+    }
+  }
+  return retained
+}
 
 /** Targeted evidence overrides broad-scan unknowns by host-qualified identity, never another host’s same-ID row (STA-4343). */
 export function applyWorkspaceCleanupGitEvidence(
   candidates: readonly WorkspaceCleanupCandidate[],
-  evidenceByIdentity: ReadonlyMap<string, WorkspaceCleanupCandidate>
+  evidenceByIdentity: ReadonlyMap<string, WorkspaceCleanupGitEvidence>
 ): readonly WorkspaceCleanupCandidate[] {
   if (evidenceByIdentity.size === 0) {
     return candidates
@@ -94,16 +128,11 @@ export function applyWorkspaceCleanupGitEvidence(
     if (!evidence) {
       return candidate
     }
-    const evidenceLockAt = evidence.git.lockCheckedAt ?? -Infinity
-    const candidateLockAt = candidate.git.lockCheckedAt ?? -Infinity
-    const lock =
-      evidenceLockAt > candidateLockAt ||
-      (evidenceLockAt === candidateLockAt && evidence.blockers.includes('git-locked'))
-        ? evidence
-        : candidate
+    const lock = hasPreferredLockObservation(candidate, evidence) ? evidence : candidate
     const status =
-      candidate.git.checkedAt !== null &&
-      candidate.git.checkedAt >= (evidence.git.checkedAt ?? -Infinity)
+      !('reasons' in evidence) ||
+      (candidate.git.checkedAt !== null &&
+        candidate.git.checkedAt >= (evidence.git.checkedAt ?? -Infinity))
         ? candidate
         : evidence
     if (status === candidate && lock === candidate) {

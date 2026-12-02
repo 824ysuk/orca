@@ -1,6 +1,5 @@
 import { throwIfSignalAborted } from '../../../../shared/concurrency/abort-signal-reason'
 import { join, resolve } from 'node:path'
-import { readFile } from 'node:fs/promises'
 import { lstat, readdir } from '../../../filesystem/asar-transparent-fs'
 import { removeHostCheckout } from '../../../filesystem/host-tree-removal'
 import { parseWslPath } from '../../../wsl/filesystem/unc-path-access'
@@ -216,33 +215,15 @@ async function authorizeWindowsCheckoutReads(
     }
     return false
   }
-  const verifyPinnedMarker = async (): Promise<boolean> => {
-    if (options.forbidAnyMarker) {
-      if (!(await nativeWindowsMarkerMissing(root, options))) {
-        throw differentCheckoutAtPathError(root)
-      }
-      return false
-    }
-    if (options.expectedMarker !== undefined) {
-      const markerState = await readCheckoutMarkerState(root, options)
+  const marker = await verifyPinnedWindowsMarker(root, options, options.expectedMarker)
+  if (!marker) {
+    if (beforeTeardown) {
+      const names = await readdir(root)
       checkStopped()
-      if (markerState.kind === 'absent') {
-        if (beforeTeardown) {
-          const names = await readdir(root)
-          checkStopped()
-          if (names.length > 0) {
-            throw unregisteredFolderRefusal(root)
-          }
-        }
-        return false
-      }
-      if (markerState.kind !== 'file' || markerState.identity !== options.expectedMarker) {
-        throw differentCheckoutAtPathError(root)
+      if (names.length > 0) {
+        throw unregisteredFolderRefusal(root)
       }
     }
-    return true
-  }
-  if (!(await verifyPinnedMarker())) {
     return false
   }
   const safe = await canSafelyRemoveOrphanedWorktreeDirectory(root, repo, CLIENT_REMOVAL_HOME)
@@ -253,29 +234,25 @@ async function authorizeWindowsCheckoutReads(
   if (!current && !force) {
     throw new Error(ORPHANED_WORKTREE_DIRECTORY_MESSAGE)
   }
-  const admin = await readWindowsCheckoutAdmin(root)
+  const admin = resolve(root, marker.gitdir)
   await assertWindowsCheckoutUnlocked(admin, options.signal)
   if (checkClean && !force) {
     await assertWorktreeCleanForRemoval(root, force, options, admin)
     checkStopped()
-    return authorizeWindowsCheckoutReads(repo, root, force, options, beforeTeardown, false)
+    return authorizeWindowsCheckoutReads(
+      repo,
+      root,
+      force,
+      { ...options, expectedMarker: marker.identity },
+      beforeTeardown,
+      false
+    )
   }
-  if (!(await verifyPinnedMarker())) {
+  if (!(await verifyPinnedWindowsMarker(root, options, marker.identity))) {
     return false
   }
   checkStopped()
   return true
-}
-
-async function readWindowsCheckoutAdmin(root: string): Promise<string> {
-  const marker = await readFile(join(root, '.git'), 'utf8')
-  return resolve(
-    root,
-    marker
-      .split(/\r?\n/, 1)[0]
-      .trim()
-      .replace(/^gitdir:\s*/i, '')
-  )
 }
 
 async function verifyPinnedWindowsMarker(
@@ -288,7 +265,11 @@ async function verifyPinnedWindowsMarker(
   if (current.kind === 'absent') {
     return null
   }
-  if (current.kind !== 'file' || current.identity !== expectedMarker) {
+  if (
+    options.forbidAnyMarker ||
+    current.kind !== 'file' ||
+    (expectedMarker !== undefined && current.identity !== expectedMarker)
+  ) {
     throw differentCheckoutAtPathError(root)
   }
   return current

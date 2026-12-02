@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { installRealWorkerThreadChildProcesses } from '../../../worker-thread-child-process/worker-thread-child-process-real.test-fixtures'
 import { removeTree } from '../../../../shared/file-write/windows-transient-lock-removal'
+import { LockedWorktreeRemovalError } from '../../../../shared/worktree/removal/removal'
 
 import {
   doesLinkedWorktreeAdminMatchPath,
@@ -85,6 +86,26 @@ afterEach(async () => {
 })
 
 describe('worktree removal against the real Git binary', () => {
+  it.skipIf(process.platform === 'win32')(
+    'does not treat Git diagnostic text embedded in a dirty checkout path as a lock',
+    async () => {
+      const path = join(
+        workspaceRoot,
+        'repo',
+        'dirty\nfatal: cannot remove a locked working tree; unrelated refusal'
+      )
+      await git(['worktree', 'add', '-qb', 'dirty-feature', path], repoPath)
+      await writeFile(join(path, 'dirty.txt'), 'untracked\n')
+
+      const refusal = await removeWorktree(repoPath, path).catch((error: unknown) => error)
+      expect(refusal).toMatchObject({
+        stderr: expect.stringContaining('\nfatal: cannot remove a locked working tree;')
+      })
+      expect(refusal).not.toBeInstanceOf(LockedWorktreeRemovalError)
+      expect(await isRegistered(path)).toBe(true)
+    }
+  )
+
   it('keeps the checkout when the pre-delete check refuses', async () => {
     await expect(
       removeWorktree(repoPath, worktreePath, true, {

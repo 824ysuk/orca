@@ -156,7 +156,9 @@ async function runGitWorktreeRemove(
       error instanceof Error &&
       'stderr' in error &&
       typeof error.stderr === 'string' &&
-      /^fatal: cannot remove a locked working tree(?:,|\r?$)/m.test(error.stderr)
+      /^fatal: cannot remove a locked working tree(?:, lock reason: |;(?: |$)|$)/.test(
+        error.stderr.split(/\r?\n/, 1)[0]
+      )
     ) {
       throw new LockedWorktreeRemovalError(errorMessage(error), checkoutMayBePartiallyDeleted)
     }

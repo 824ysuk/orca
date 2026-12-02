@@ -431,6 +431,7 @@ it('keeps a merged worktree while Git reports a lock in preview or on removal re
   git(repo.path, ['merge', '--no-edit', branch])
   git(repo.path, ['push', 'origin', 'main'])
   const headSha = git(worktreePath, ['rev-parse', 'HEAD'])
+  let lateLockReason: string[] = []
   const rules = mergeWorkspaceCleanupRulesInput(getDefaultWorkspaceCleanupRules(), {
     merged: { enabled: true }
   })
@@ -453,7 +454,7 @@ it('keeps a merged worktree while Git reports a lock in preview or on removal re
     removeManagedWorktree: () =>
       removeWorktree(repo.path, worktreePath, false, {
         beforeCheckoutDelete: async () => {
-          git(repo.path, ['worktree', 'lock', '--reason', 'late lock', worktreePath])
+          git(repo.path, ['worktree', 'lock', ...lateLockReason, worktreePath])
         }
       })
   } as unknown as OrcaRuntimeService
@@ -496,6 +497,9 @@ it('keeps a merged worktree while Git reports a lock in preview or on removal re
   ]
   expect(await remove()).toEqual(expected)
 
+  git(repo.path, ['worktree', 'unlock', worktreePath])
+  expect(await remove()).toEqual(expected)
+  lateLockReason = ['--reason', 'late lock']
   git(repo.path, ['worktree', 'unlock', worktreePath])
   expect(await remove()).toEqual(expected)
   expect(

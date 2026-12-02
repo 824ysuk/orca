@@ -3,6 +3,10 @@ import type { GitPushTarget, GitWorktreeInfo } from '../../../../shared/worktree
 import { nativeWindowsMarkerMissing } from '../../../git/worktrees/removal/windows-worktree-removal'
 import type { RemoveWorktreeResult } from '../../../../shared/worktree/create-types'
 import type { ArchiveHookOverride } from '../../../../shared/worktree/removal/archive-hook-removal-gate'
+import {
+  getLockedWorktreeRemovalRefusal,
+  LockedWorktreeRemovalError
+} from '../../../../shared/worktree/removal/removal'
 import { gateWorktreeRemovalOnArchiveHook } from '../../../workspaces/removal/worktree-archive-hook-gate'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import type { LocalProjectWorktreeGitOptions } from '../../../workspaces/execution-host/project-runtime-git-options'
@@ -147,6 +151,7 @@ async function acceptRuntimeRegisteredLocalWorktreeRemoval(args: {
     return { ...result, ...acceptedFields }
   }
   const { refreshed, guard, markerMissing } = prepared
+  const removeLinkedPaths = !markerMissing && linkedPaths.length > 0
 
   const background = removesInBackground(canonicalPath, localOptions)
   const prepare = async (): Promise<RemoveWorktreeResult> => {
@@ -154,11 +159,11 @@ async function acceptRuntimeRegisteredLocalWorktreeRemoval(args: {
     let accepted = false
     try {
       await args.stopPtys()
-      if (args.beforeCheckoutDelete || (!markerMissing && linkedPaths.length > 0)) {
+      if (args.beforeCheckoutDelete || removeLinkedPaths) {
         await guard.verify()
       }
       await args.beforeCheckoutDelete?.(refreshed)
-      if (!markerMissing && linkedPaths.length > 0) {
+      if (removeLinkedPaths) {
         await removeWorktreeLinkedPaths(canonicalPath, linkedPaths)
       }
       accepted = true
@@ -175,7 +180,13 @@ async function acceptRuntimeRegisteredLocalWorktreeRemoval(args: {
         stopSignal,
         guard.verify,
         guard.markerOptions
-      )
+      ).catch((error: unknown) => {
+        const refusal = removeLinkedPaths ? getLockedWorktreeRemovalRefusal(error) : undefined
+        if (refusal && !refusal.checkoutMayBePartiallyDeleted) {
+          throw new LockedWorktreeRemovalError(refusal.message, true)
+        }
+        throw error
+      })
     if (!background) {
       const { result } = await runFinish()
       args.publish()
