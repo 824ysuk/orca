@@ -5,7 +5,6 @@ import {
   queueWorkspaceDelete
 } from '../../runtime/workspaces/lifecycle/workspace-lifecycle-commands'
 import { getEffectiveHooks } from '../../workspace-hooks/hooks'
-import { errorMessage } from '../../../shared/errors/error-message'
 import {
   evaluateWorkspaceCleanup,
   keepFolderWorkspaceSiblings,
@@ -23,7 +22,12 @@ import {
   type PairedFolderChildren
 } from './workspace-cleanup-paired-folder-children'
 import { readWorkspaceCleanupTerminalActivity } from './workspace-cleanup-terminal-activity'
-import { keptRunOutcome } from './workspace-cleanup-run-summary'
+import {
+  describeRemovalError,
+  keptRunOutcome,
+  rejectedRemovalOutcome,
+  type RemovalOutcome
+} from './workspace-cleanup-run-summary'
 import {
   createBotUsageLimitHoldChecker,
   type BotUsageLimitHoldChecker
@@ -148,15 +152,6 @@ export async function decideWorkspaceCleanups(
   }
 }
 
-function describeRemovalError(error: unknown): string {
-  return errorMessage(error).split(/\r?\n/)[0] || 'Removal failed.'
-}
-
-export type RemovalOutcome = Pick<
-  WorkspaceCleanupRunRow,
-  'outcome' | 'reason' | 'keepCause' | 'waiting' | 'keptOnRecheck' | 'branchKept' | 'error'
->
-
 export type CleanupRemovalTarget<TRef> = {
   workspace: WorkspaceCleanupWorkspace
   ref: TRef
@@ -197,7 +192,7 @@ async function deleteCheckedWorkspace(
       ...(result.preservedBranch ? { branchKept: result.preservedBranch.branchName } : {})
     }
   } catch (error) {
-    return { outcome: 'failed', error: describeRemovalError(error) }
+    return rejectedRemovalOutcome(error, recheck.reason)
   }
 }
 
@@ -305,6 +300,9 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
         continue
       }
       const outcome = await deleteCheckedWorkspace(runtime, workspace, entry, signal)
+      if (folderKey && outcome.keepCause === 'git-locked') {
+        check.allGoing = false
+      }
       results.push({ ref, reason, outcome })
     }
     return results

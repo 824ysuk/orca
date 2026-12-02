@@ -156,7 +156,10 @@ export function buildWorkspaceCleanupFacets(
     upstreamAhead: toFiniteOrNull(candidate.git.upstreamAhead),
     upstreamBehind: toFiniteOrNull(candidate.git.upstreamBehind),
     isPrunable: worktree?.prunable ?? false,
-    isLocked: worktree?.locked ?? false,
+    isLocked:
+      candidate.git.lockCheckedAt === undefined
+        ? (worktree?.locked ?? false)
+        : candidate.blockers.includes('git-locked'),
     review,
     reviewState: review.hasReview ? (review.state ?? 'unknown') : null,
     ticketSources,

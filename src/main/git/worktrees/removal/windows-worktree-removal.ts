@@ -7,6 +7,7 @@ import { parseWslPath } from '../../../wsl/filesystem/unc-path-access'
 import { CLIENT_REMOVAL_HOME } from '../../../workspaces/removal/worktree-removal-home-guard'
 import {
   assertWorktreeUnlockedForRemoval,
+  createLockedWorktreeRemovalError,
   differentCheckoutAtPathError,
   unregisteredFolderRefusal
 } from '../../../../shared/worktree/removal/removal'
@@ -94,11 +95,14 @@ export async function removeWindowsCheckout(
         if (current.kind !== 'file' || current.identity !== pinnedMarker) {
           throw differentCheckoutAtPathError(root)
         }
-        return true
+      } else if (await nativeWindowsMarkerMissing(root, options)) {
+        return false
       }
-      const markerMissing = await nativeWindowsMarkerMissing(root, options)
-      throwIfSignalAborted(options.checkoutDeleteSignal)
-      return !markerMissing
+      await assertWindowsCheckoutUnlocked(
+        await readWindowsCheckoutAdmin(root),
+        options.checkoutDeleteSignal
+      )
+      return true
     }
   )
 }
@@ -251,25 +255,8 @@ async function authorizeWindowsCheckoutReads(
   if (!current && !force) {
     throw new Error(ORPHANED_WORKTREE_DIRECTORY_MESSAGE)
   }
-  const marker = join(root, '.git')
-  const admin = resolve(
-    root,
-    (await readFile(marker, 'utf8'))
-      .split(/\r?\n/, 1)[0]
-      .trim()
-      .replace(/^gitdir:\s*/i, '')
-  )
-  checkStopped()
-  try {
-    await lstat(join(admin, 'locked'))
-    checkStopped()
-    throw new Error('Cannot remove a locked worktree. Unlock it before deleting.')
-  } catch (error) {
-    checkStopped()
-    if (getErrorCode(error) !== 'ENOENT') {
-      throw error
-    }
-  }
+  const admin = await readWindowsCheckoutAdmin(root)
+  await assertWindowsCheckoutUnlocked(admin, options.signal)
   if (checkClean && !force) {
     await assertWorktreeCleanForRemoval(root, force, options, admin)
     checkStopped()
@@ -280,4 +267,30 @@ async function authorizeWindowsCheckoutReads(
   }
   checkStopped()
   return true
+}
+
+async function readWindowsCheckoutAdmin(root: string): Promise<string> {
+  const marker = await readFile(join(root, '.git'), 'utf8')
+  return resolve(
+    root,
+    marker
+      .split(/\r?\n/, 1)[0]
+      .trim()
+      .replace(/^gitdir:\s*/i, '')
+  )
+}
+
+async function assertWindowsCheckoutUnlocked(admin: string, signal?: AbortSignal): Promise<void> {
+  throwIfSignalAborted(signal)
+  try {
+    await lstat(join(admin, 'locked'))
+  } catch (error) {
+    throwIfSignalAborted(signal)
+    if (getErrorCode(error) === 'ENOENT') {
+      return
+    }
+    throw error
+  }
+  throwIfSignalAborted(signal)
+  throw createLockedWorktreeRemovalError()
 }

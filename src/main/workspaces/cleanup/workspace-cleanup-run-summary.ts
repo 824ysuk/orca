@@ -3,6 +3,8 @@ import type {
   WorkspaceCleanupEvaluationInput
 } from '../../../shared/workspace-cleanup/workspace-cleanup-evaluation'
 import { hasWorktreeAtRiskLocalFiles } from '../../../shared/worktree/removal/at-risk-local-files'
+import { errorMessage } from '../../../shared/errors/error-message'
+import { isLockedWorktreeRemovalError } from '../../../shared/worktree/removal/removal'
 import {
   WORKSPACE_CLEANUP_REPORT_ROW_LIMIT,
   WORKSPACE_CLEANUP_ROW_IGNORED_FILE_LIMIT,
@@ -17,6 +19,24 @@ export type WorkspaceCleanupKeptOutcome = Pick<
   WorkspaceCleanupRunRow,
   'outcome' | 'reason' | 'keepCause' | 'waiting'
 >
+
+export type RemovalOutcome = Pick<
+  WorkspaceCleanupRunRow,
+  'outcome' | 'reason' | 'keepCause' | 'waiting' | 'keptOnRecheck' | 'branchKept' | 'error'
+>
+
+export function describeRemovalError(error: unknown): string {
+  return errorMessage(error).split(/\r?\n/)[0] || 'Removal failed.'
+}
+
+export function rejectedRemovalOutcome(
+  error: unknown,
+  reason: NonNullable<WorkspaceCleanupRunRow['reason']>
+): RemovalOutcome {
+  return isLockedWorktreeRemovalError(errorMessage(error))
+    ? { outcome: 'kept', reason, keepCause: 'git-locked', keptOnRecheck: true }
+    : { outcome: 'failed', error: describeRemovalError(error) }
+}
 
 /** What the evidence already says about a row, for its label; no new Git reads. */
 export function workspaceCleanupRowDetails(

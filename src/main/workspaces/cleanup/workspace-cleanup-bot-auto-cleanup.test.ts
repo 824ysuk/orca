@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../../shared/bot-types'
 import type { PRInfo } from '../../../shared/github/pull-requests/pull-request-types'
+import { parseWorktreeList } from '../../../shared/git/worktrees/git-worktree-porcelain-parser'
 import type { Repo } from '../../../shared/repository/repo-types'
 import type { RuntimeWorktreePsSummary } from '../../../shared/worktree/catalog/runtime-worktree-contracts'
 import {
@@ -26,6 +27,7 @@ import { partialRuntimeStore } from '../../runtime/construction/test-context/run
 import type { RuntimeStore } from '../../runtime/construction/runtime-store-contract'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import { removeWorktree } from '../../git/worktrees/removal/worktree-removal'
+import { areWorktreePathsEqual } from '../../git/worktrees/catalog/worktree-path-comparison'
 import { collectWorkspaceCleanupWorkspaces } from './workspace-cleanup-run-evidence'
 import { WorkspaceCleanupRunner } from './workspace-cleanup-runner'
 import { evaluateWorkspaceCleanupPass } from './workspace-cleanup-enabled-rules'
@@ -102,7 +104,13 @@ function createRealGitRepoAndWorktree(options?: {
     badgeColor: '#000',
     addedAt: 0
   }
-  return { repo, worktreePath, worktreeId: `${repo.id}::${worktreePath}` }
+  const registered = parseWorktreeList(git(repoPath, ['worktree', 'list', '--porcelain'])).find(
+    (entry) => areWorktreePathsEqual(entry.path, worktreePath)
+  )
+  if (!registered) {
+    throw new Error('The test checkout was not registered by Git.')
+  }
+  return { repo, worktreePath: registered.path, worktreeId: `${repo.id}::${registered.path}` }
 }
 
 function makeSummary(args: {
@@ -436,7 +444,13 @@ it('keeps a merged worktree while Git reports a lock in preview or on removal re
     }),
     getExistingOrchestrationDb: () => null,
     getLocalProvider: () => ({ listProcesses: async () => [] }),
-    listTerminals: async () => ({ terminals: [], truncated: false })
+    listTerminals: async () => ({ terminals: [], truncated: false }),
+    removeManagedWorktree: () =>
+      removeWorktree(repo.path, worktreePath, false, {
+        beforeCheckoutDelete: async () => {
+          git(repo.path, ['worktree', 'lock', '--reason', 'late lock', worktreePath])
+        }
+      })
   } as unknown as OrcaRuntimeService
   const historyDirectory = makeTempDir('orca-locked-cleanup-history-')
   const runner = new WorkspaceCleanupRunner({ store, runtime, historyDirectory })
@@ -459,30 +473,27 @@ it('keeps a merged worktree while Git reports a lock in preview or on removal re
   })
   expect(removal?.evaluation).toEqual({ action: 'delete', reason: 'merged' })
 
-  git(repo.path, ['worktree', 'lock', '--reason', 'agent session (pid 2147483647)', worktreePath])
-  expect(
-    await removeWorkspacesForCleanup({
+  const remove = () =>
+    removeWorkspacesForCleanup({
       store,
       runtime,
       globalRules: () => rules,
       removals: [{ workspace: removal.workspace, ref: worktreeId, reason: 'merged' }],
       now: () => now
     })
-  ).toEqual([
+  git(repo.path, ['worktree', 'lock', '--reason', 'agent session (pid 2147483647)', worktreePath])
+  const expected = [
     {
       ref: worktreeId,
       reason: 'merged',
       outcome: { outcome: 'kept', keepCause: 'git-locked', reason: 'merged', keptOnRecheck: true }
     }
-  ])
+  ]
+  expect(await remove()).toEqual(expected)
 
   git(repo.path, ['worktree', 'unlock', worktreePath])
-  await expect(
-    removeWorktree(repo.path, worktreePath, false, {
-      beforeCheckoutDelete: async () => {
-        git(repo.path, ['worktree', 'lock', '--reason', 'late lock', worktreePath])
-      }
-    })
-  ).rejects.toThrow(/locked/i)
-  expect(git(worktreePath, ['rev-parse', '--show-toplevel'])).toBe(worktreePath)
+  expect(await remove()).toEqual(expected)
+  expect(
+    areWorktreePathsEqual(git(worktreePath, ['rev-parse', '--show-toplevel']), worktreePath)
+  ).toBe(true)
 })

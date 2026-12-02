@@ -118,6 +118,7 @@ export async function buildWorkspaceCleanupCandidate(args: {
       upstreamAhead: gitEvidence.upstreamAhead,
       upstreamBehind: gitEvidence.upstreamBehind,
       checkedAt: gitEvidence.checkedAt,
+      ...(!repoIsFolder ? { lockCheckedAt: scannedAt } : {}),
       ...(gitEvidence.dirtyFileCount !== undefined
         ? { dirtyFileCount: gitEvidence.dirtyFileCount }
         : {}),
@@ -165,7 +166,8 @@ export function buildWorkspaceCleanupCandidateFromError(
       clean: null,
       upstreamAhead: null,
       upstreamBehind: null,
-      checkedAt: scannedAt
+      checkedAt: scannedAt,
+      ...(!isFolderRepo(repo) ? { lockCheckedAt: scannedAt } : {})
     },
     fingerprint: createWorkspaceCleanupFingerprint({
       branch: shortWorkspaceCleanupBranchName(worktree.branch),

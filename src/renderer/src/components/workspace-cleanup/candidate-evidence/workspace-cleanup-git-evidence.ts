@@ -22,7 +22,6 @@ const GIT_DERIVED_BLOCKERS: ReadonlySet<WorkspaceCleanupBlocker> = new Set([
   'dirty-files',
   'ignored-files',
   'unpushed-commits',
-  'git-locked',
   'git-status-error',
   'unknown-base'
 ])
@@ -92,11 +91,22 @@ export function applyWorkspaceCleanupGitEvidence(
   }
   return candidates.map((candidate) => {
     const evidence = evidenceByIdentity.get(getWorkspaceCleanupCandidateIdentity(candidate))
-    if (
-      evidence === undefined ||
-      (candidate.git.checkedAt !== null &&
-        candidate.git.checkedAt >= (evidence.git.checkedAt ?? Number.NEGATIVE_INFINITY))
-    ) {
+    if (!evidence) {
+      return candidate
+    }
+    const evidenceLockAt = evidence.git.lockCheckedAt ?? -Infinity
+    const candidateLockAt = candidate.git.lockCheckedAt ?? -Infinity
+    const lock =
+      evidenceLockAt > candidateLockAt ||
+      (evidenceLockAt === candidateLockAt && evidence.blockers.includes('git-locked'))
+        ? evidence
+        : candidate
+    const status =
+      candidate.git.checkedAt !== null &&
+      candidate.git.checkedAt >= (evidence.git.checkedAt ?? -Infinity)
+        ? candidate
+        : evidence
+    if (status === candidate && lock === candidate) {
       return candidate
     }
     const cached = mergedEvidenceCache.get(candidate)
@@ -107,13 +117,16 @@ export function applyWorkspaceCleanupGitEvidence(
       ...candidate,
       reasons: [
         ...candidate.reasons.filter((reason) => !GIT_DERIVED_REASONS.has(reason)),
-        ...evidence.reasons.filter((reason) => GIT_DERIVED_REASONS.has(reason))
+        ...status.reasons.filter((reason) => GIT_DERIVED_REASONS.has(reason))
       ],
       blockers: [
-        ...candidate.blockers.filter((blocker) => !GIT_DERIVED_BLOCKERS.has(blocker)),
-        ...evidence.blockers.filter((blocker) => GIT_DERIVED_BLOCKERS.has(blocker))
+        ...candidate.blockers.filter(
+          (blocker) => blocker !== 'git-locked' && !GIT_DERIVED_BLOCKERS.has(blocker)
+        ),
+        ...status.blockers.filter((blocker) => GIT_DERIVED_BLOCKERS.has(blocker)),
+        ...lock.blockers.filter((blocker) => blocker === 'git-locked')
       ],
-      git: evidence.git
+      git: { ...status.git, lockCheckedAt: lock.git.lockCheckedAt }
     }
     mergedEvidenceCache.set(candidate, { evidence, merged })
     return merged

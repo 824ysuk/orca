@@ -115,6 +115,8 @@ export type WorkspaceCleanupCandidate = {
     upstreamAhead: number | null
     upstreamBehind: number | null
     checkedAt: number | null
+    /** Time of the worktree listing, which can report locks without reading status. */
+    lockCheckedAt?: number
     /** Changed/untracked entries in `git status`; absent from older hosts. */
     dirtyFileCount?: number | null
     /** Absent when Git was not read or the base ref could not be resolved. */
