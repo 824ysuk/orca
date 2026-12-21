@@ -87,8 +87,9 @@ export function computerUseErrorRecoveryData(
       )
     case 'screen_locked':
       return recoverWith(
-        'Nothing is missing. Ask the user to wake and unlock the Mac.',
-        'Then run `orca computer get-app-state --app <app> --json` and check whether an earlier action already took effect before retrying it.'
+        'This Mac desktop is unavailable while locked or asleep. If page content or JavaScript dialog text is enough, use the browser commands instead.',
+        'If browser UI pixels are required and the scenario can be reproduced safely, use an already authorized separate graphical host or isolated virtual display with a headed browser and display capture.',
+        'Ask the user to wake and unlock the Mac only if the task still requires this Mac window. Then run `orca computer get-app-state --app <app> --json` and check whether an earlier action took effect before retrying it.'
       )
     case 'element_not_found':
       return recoverWith(
